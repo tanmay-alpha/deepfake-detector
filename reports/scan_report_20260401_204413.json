@@ -1,0 +1,68 @@
+{
+  "timestamp": "2026-04-01T20:44:12",
+  "file_path": "C:\\Users\\TANMAY\\OneDrive\\Pictures\\Camera Roll\\WIN_20251029_18_23_29_Pro.jpg",
+  "validation": {
+    "path": "C:\\Users\\TANMAY\\OneDrive\\Pictures\\Camera Roll\\WIN_20251029_18_23_29_Pro.jpg",
+    "extension": ".jpg",
+    "size_bytes": 265520,
+    "size_mb": 0.253,
+    "mime_guess": "image/jpeg",
+    "width": 1920,
+    "height": 1080,
+    "pillow_mime": "image/jpeg",
+    "readable_by_opencv": true
+  },
+  "metadata": {
+    "findings": [
+      "ExifTool executable is unavailable; using fallback metadata extraction.",
+      "Pillow EXIF fallback extracted metadata."
+    ],
+    "suspicious_flags": [],
+    "authenticity_support": [],
+    "stripped_metadata_pattern": false,
+    "software_fields": {
+      "EXIF:Software": "Windows 11"
+    },
+    "camera_fields": {},
+    "xmp": {},
+    "iptc": {},
+    "png_text": {}
+  },
+  "c2pa": {
+    "status": "unavailable",
+    "manifest_present": false,
+    "issuer": null,
+    "claim_generator": null,
+    "indicates_ai_generated": false,
+    "indicates_ai_edited": false,
+    "assertions": [],
+    "details": {},
+    "messages": [
+      "c2patool CLI is not installed or not available in PATH."
+    ]
+  },
+  "synthid": {
+    "status": "disabled",
+    "detected": false,
+    "confidence": 0.0,
+    "source": "disabled",
+    "details": {},
+    "message": "SynthID verifier is disabled in config."
+  },
+  "model": {
+    "fake_probability": 0.0011382435914129019,
+    "real_probability": 0.9988617897033691,
+    "confidence": 0.9988617897033691,
+    "predicted_label": "real"
+  },
+  "decision": {
+    "verdict": "Inconclusive",
+    "confidence": 0.65,
+    "source": "combined",
+    "explanation": "Model inference used because provenance status is 'unavailable' or metadata was weak/suspicious. ; Model predicts real, but provenance is inconclusive; conservative policy avoids model-only authentic verdict. This result is a forensic screening estimate and does not imply perfect detection; benchmark-to-real-world generalization limits still apply.",
+    "rationale": [
+      "Model inference used because provenance status is 'unavailable' or metadata was weak/suspicious.",
+      "Model predicts real, but provenance is inconclusive; conservative policy avoids model-only authentic verdict."
+    ]
+  }
+}

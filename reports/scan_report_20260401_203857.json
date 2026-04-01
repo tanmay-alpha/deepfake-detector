@@ -1,0 +1,66 @@
+{
+  "timestamp": "2026-04-01T20:38:57",
+  "file_path": "C:\\Users\\TANMAY\\OneDrive\\Pictures\\my photo important_page-0001-min.jpg",
+  "validation": {
+    "path": "C:\\Users\\TANMAY\\OneDrive\\Pictures\\my photo important_page-0001-min.jpg",
+    "extension": ".jpg",
+    "size_bytes": 111180,
+    "size_mb": 0.106,
+    "mime_guess": "image/jpeg",
+    "width": 1275,
+    "height": 1488,
+    "pillow_mime": "image/jpeg",
+    "readable_by_opencv": true
+  },
+  "metadata": {
+    "findings": [
+      "ExifTool executable is unavailable; using fallback metadata extraction.",
+      "No usable metadata found. This alone is not proof of fakery."
+    ],
+    "suspicious_flags": [],
+    "authenticity_support": [],
+    "stripped_metadata_pattern": false,
+    "software_fields": {},
+    "camera_fields": {},
+    "xmp": {},
+    "iptc": {},
+    "png_text": {}
+  },
+  "c2pa": {
+    "status": "unavailable",
+    "manifest_present": false,
+    "issuer": null,
+    "claim_generator": null,
+    "indicates_ai_generated": false,
+    "indicates_ai_edited": false,
+    "assertions": [],
+    "details": {},
+    "messages": [
+      "c2patool CLI is not installed or not available in PATH."
+    ]
+  },
+  "synthid": {
+    "status": "disabled",
+    "detected": false,
+    "confidence": 0.0,
+    "source": "disabled",
+    "details": {},
+    "message": "SynthID verifier is disabled in config."
+  },
+  "model": {
+    "fake_probability": 0.0006421592552214861,
+    "real_probability": 0.9993578791618347,
+    "confidence": 0.9993578791618347,
+    "predicted_label": "real"
+  },
+  "decision": {
+    "verdict": "Inconclusive",
+    "confidence": 0.65,
+    "source": "combined",
+    "explanation": "Model inference used because provenance status is 'unavailable' or metadata was weak/suspicious. ; Model predicts real, but provenance is inconclusive; conservative policy avoids model-only authentic verdict. This result is a forensic screening estimate and does not imply perfect detection; benchmark-to-real-world generalization limits still apply.",
+    "rationale": [
+      "Model inference used because provenance status is 'unavailable' or metadata was weak/suspicious.",
+      "Model predicts real, but provenance is inconclusive; conservative policy avoids model-only authentic verdict."
+    ]
+  }
+}

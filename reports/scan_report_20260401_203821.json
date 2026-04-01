@@ -1,0 +1,66 @@
+{
+  "timestamp": "2026-04-01T20:38:21",
+  "file_path": "C:\\Users\\TANMAY\\OneDrive\\Pictures\\Screenshots\\Screenshot 2026-03-26 230303.png",
+  "validation": {
+    "path": "C:\\Users\\TANMAY\\OneDrive\\Pictures\\Screenshots\\Screenshot 2026-03-26 230303.png",
+    "extension": ".png",
+    "size_bytes": 160921,
+    "size_mb": 0.153,
+    "mime_guess": "image/png",
+    "width": 1919,
+    "height": 1072,
+    "pillow_mime": "image/png",
+    "readable_by_opencv": true
+  },
+  "metadata": {
+    "findings": [
+      "ExifTool executable is unavailable; using fallback metadata extraction.",
+      "No usable metadata found. This alone is not proof of fakery."
+    ],
+    "suspicious_flags": [],
+    "authenticity_support": [],
+    "stripped_metadata_pattern": false,
+    "software_fields": {},
+    "camera_fields": {},
+    "xmp": {},
+    "iptc": {},
+    "png_text": {}
+  },
+  "c2pa": {
+    "status": "unavailable",
+    "manifest_present": false,
+    "issuer": null,
+    "claim_generator": null,
+    "indicates_ai_generated": false,
+    "indicates_ai_edited": false,
+    "assertions": [],
+    "details": {},
+    "messages": [
+      "c2patool CLI is not installed or not available in PATH."
+    ]
+  },
+  "synthid": {
+    "status": "disabled",
+    "detected": false,
+    "confidence": 0.0,
+    "source": "disabled",
+    "details": {},
+    "message": "SynthID verifier is disabled in config."
+  },
+  "model": {
+    "fake_probability": 0.5246135592460632,
+    "real_probability": 0.47538644075393677,
+    "confidence": 0.5246135592460632,
+    "predicted_label": "fake"
+  },
+  "decision": {
+    "verdict": "Inconclusive",
+    "confidence": 0.5246135592460632,
+    "source": "combined",
+    "explanation": "Model inference used because provenance status is 'unavailable' or metadata was weak/suspicious. ; Evidence is mixed or weak across provenance and model inference. This result is a forensic screening estimate and does not imply perfect detection; benchmark-to-real-world generalization limits still apply.",
+    "rationale": [
+      "Model inference used because provenance status is 'unavailable' or metadata was weak/suspicious.",
+      "Evidence is mixed or weak across provenance and model inference."
+    ]
+  }
+}

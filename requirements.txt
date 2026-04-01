@@ -1,0 +1,13 @@
+PyQt6>=6.7.0
+opencv-python>=4.10.0
+Pillow>=10.4.0
+pyexiftool>=0.5.6
+torch>=2.3.0
+torchvision>=0.18.0
+PyYAML>=6.0.1
+reportlab>=4.2.0
+transformers
+huggingface_hub
+requests
+scipy
+pypdf

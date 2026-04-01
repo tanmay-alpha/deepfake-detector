@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Any, Dict
+
+import yaml
+from PyQt6.QtWidgets import QApplication
+
+from gui.main_window import MainWindow
+
+
+def load_config(config_path: Path) -> Dict[str, Any]:
+    """Load YAML configuration from disk."""
+    if not config_path.exists():
+        raise FileNotFoundError(f"Missing configuration file: {config_path}")
+
+    with config_path.open("r", encoding="utf-8") as config_file:
+        config = yaml.safe_load(config_file) or {}
+
+    return config
+
+
+def ensure_directories(config: Dict[str, Any], project_root: Path) -> None:
+    """Create runtime directories if they do not exist."""
+    reports_dir = project_root / config.get("paths", {}).get("reports_dir", "reports")
+    history_dir = project_root / config.get("paths", {}).get("history_dir", "data")
+
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    history_dir.mkdir(parents=True, exist_ok=True)
+
+
+def main() -> int:
+    """Application entry point."""
+    project_root = Path(__file__).resolve().parent
+    config = load_config(project_root / "config.yaml")
+    ensure_directories(config, project_root)
+
+    app = QApplication(sys.argv)
+    app.setApplicationName("Deepfake Image Forensic Screener")
+
+    window = MainWindow(config=config, project_root=project_root)
+    window.show()
+
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

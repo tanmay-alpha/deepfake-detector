@@ -1,0 +1,36 @@
+app:
+  name: "Deepfake Image Forensic Screener"
+
+validation:
+  allowed_extensions: [".jpg", ".jpeg", ".png", ".webp"]
+  allowed_mime_types: ["image/jpeg", "image/png", "image/webp"]
+  max_file_size_mb: 20
+  min_dimensions: [64, 64]
+  max_dimensions: [10000, 10000]
+
+provenance:
+  c2pa_cli: "C:/Users/Taha/project deepfake/tools/c2patool/c2patool.exe"
+
+metadata:
+  exiftool_path: "C:/Users/Taha/AppData/Local/Programs/ExifTool/exiftool.exe"
+
+synthid:
+  enabled: false
+  endpoint: ""
+  timeout_seconds: 20
+  min_confidence: 0.55
+
+model:
+  weights_path: "weights/efficientnet_b4_deepfake.pth"
+  device: "auto"
+  fake_class_index: 1
+
+decision:
+  fake_threshold: 0.65
+  high_conf_threshold: 0.85
+  authentic_threshold: 0.80
+
+paths:
+  reports_dir: "reports"
+  history_dir: "data"
+  history_db: "scan_history.db"
