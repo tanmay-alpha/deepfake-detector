@@ -93,12 +93,14 @@ class AnalysisWorker(QObject):
             self.progress.emit("Metadata extraction", "Extracting EXIF/XMP/IPTC/PNG text/software fields.")
             metadata_cfg = self.config.get("metadata", {})
             metadata_result = MetadataAnalyzer(
-                exiftool_command=metadata_cfg.get("exiftool_path", "exiftool")
+                exiftool_command=self._resolve_configured_command(metadata_cfg.get("exiftool_path", "exiftool"))
             ).analyze(self.image_path)
 
             self.progress.emit("Provenance/C2PA verification", "Verifying Content Credentials using C2PA.")
             c2pa_cli = self.config.get("provenance", {}).get("c2pa_cli", "c2patool")
-            c2pa_result = C2PAChecker(cli_command=c2pa_cli).verify(self.image_path)
+            c2pa_result = C2PAChecker(cli_command=self._resolve_configured_command(c2pa_cli)).verify(
+                self.image_path
+            )
 
             self.progress.emit("SynthID verification", "Checking Google SynthID watermark evidence.")
             synthid_result = SynthIDChecker(self.config.get("synthid", {})).verify(self.image_path)
@@ -114,6 +116,7 @@ class AnalysisWorker(QObject):
             )
 
             model_result = None
+            model_error = ""
             if not (provenance_definitive_ai or provenance_definitive_auth):
                 self.progress.emit("EfficientNet-B4 inference", "Running single-model inference.")
                 model_cfg = self.config.get("model", {})
@@ -124,8 +127,16 @@ class AnalysisWorker(QObject):
                     weights_path=model_path,
                     device=model_cfg.get("device", "cpu"),
                     fake_class_index=int(model_cfg.get("fake_class_index", 1)),
+                    model_name=model_cfg.get("huggingface_model", "dima806/deepfake_vs_real_image_detection"),
                 )
-                model_result = inferencer.predict(self.image_path)
+                try:
+                    model_result = inferencer.predict(self.image_path)
+                except Exception as exc:  # pylint: disable=broad-except
+                    model_error = str(exc)
+                    self.progress.emit(
+                        "EfficientNet-B4 inference",
+                        "Unavailable; continuing with provenance-only decision.",
+                    )
             else:
                 self.progress.emit(
                     "EfficientNet-B4 inference",
@@ -159,6 +170,7 @@ class AnalysisWorker(QObject):
                 "c2pa": asdict(c2pa_result),
                 "synthid": asdict(synthid_result),
                 "model": asdict(model_result) if model_result else {},
+                "model_error": model_error,
                 "decision": asdict(decision),
             }
 
@@ -166,6 +178,16 @@ class AnalysisWorker(QObject):
 
         except Exception as exc:  # pylint: disable=broad-except
             self.failed.emit(str(exc))
+
+    def _resolve_configured_command(self, command: Any) -> str:
+        command_text = str(command or "").strip()
+        if not command_text:
+            return ""
+
+        command_path = Path(command_text)
+        if command_path.is_absolute() or len(command_path.parts) == 1:
+            return command_text
+        return str((self.project_root / command_path).resolve())
 
 
 class MainWindow(QMainWindow):
@@ -238,7 +260,7 @@ class MainWindow(QMainWindow):
 
         self.step_list = QListWidget()
         for step in self.PIPELINE_STEPS:
-            QListWidgetItem(f"○ {step}", self.step_list)
+            QListWidgetItem(f"[ ] {step}", self.step_list)
         left_layout.addWidget(self.step_list)
 
         right_panel = QWidget()
@@ -360,11 +382,11 @@ class MainWindow(QMainWindow):
                 item = self.step_list.item(index)
                 step_name = self.PIPELINE_STEPS[index]
                 if index < step_index:
-                    item.setText(f"✓ {step_name}")
+                    item.setText(f"[x] {step_name}")
                 elif index == step_index:
-                    item.setText(f"● {step_name} — {detail}")
+                    item.setText(f"[*] {step_name} - {detail}")
                 else:
-                    item.setText(f"○ {step_name}")
+                    item.setText(f"[ ] {step_name}")
 
             self.progress_bar.setValue(step_index + 1)
 
@@ -372,6 +394,7 @@ class MainWindow(QMainWindow):
         self.last_report = report_payload
         decision = report_payload.get("decision", {})
         model = report_payload.get("model", {})
+        model_error = report_payload.get("model_error", "")
 
         self.verdict_label.setText(decision.get("verdict", "-"))
         self.confidence_label.setText(f"{float(decision.get('confidence', 0)):.3f}")
@@ -383,6 +406,8 @@ class MainWindow(QMainWindow):
                 f"fake={float(model.get('fake_probability', 0)):.4f}, "
                 f"real={float(model.get('real_probability', 0)):.4f} (raw, uncalibrated)"
             )
+        elif model_error:
+            self.model_probs_label.setText("Unavailable")
         else:
             self.model_probs_label.setText("Not used (definitive provenance decision)")
 
@@ -397,6 +422,9 @@ class MainWindow(QMainWindow):
             "",
             "Metadata findings:",
         ]
+
+        if model_error:
+            summary_lines.extend(["", "Model inference:", f"- Unavailable: {model_error}"])
 
         for finding in metadata.get("findings", []):
             summary_lines.append(f"- {finding}")
@@ -524,7 +552,7 @@ class MainWindow(QMainWindow):
     def _reset_progress(self) -> None:
         self.progress_bar.setValue(0)
         for index, step in enumerate(self.PIPELINE_STEPS):
-            self.step_list.item(index).setText(f"○ {step}")
+            self.step_list.item(index).setText(f"[ ] {step}")
 
     def _show_error(self, message: str) -> None:
         QMessageBox.critical(self, "Error", message)

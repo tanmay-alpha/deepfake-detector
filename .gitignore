@@ -1,4 +1,6 @@
 venv/
+.venv/
+.venv*/
 __pycache__/
 *.pyc
 *.pyo
@@ -8,3 +10,6 @@ __pycache__/
 *.log
 .env
 .DS_Store
+data/*.db
+reports/scan_report_*.json
+*.zip

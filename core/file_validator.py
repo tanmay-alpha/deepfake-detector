@@ -5,8 +5,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-import cv2
 from PIL import Image, UnidentifiedImageError
+
+try:
+    import cv2
+except ImportError:
+    cv2 = None  # type: ignore[assignment]
 
 
 @dataclass(slots=True)
@@ -99,10 +103,14 @@ class FileValidator:
         if pillow_mime and pillow_mime.lower() not in self.allowed_mime_types:
             errors.append(f"Detected image MIME '{pillow_mime}' is not supported.")
 
-        cv_image = cv2.imread(str(file_path))
-        if cv_image is None:
-            errors.append("OpenCV failed to decode the image (possibly corrupted or unsupported).")
+        if cv2 is None:
+            details["readable_by_opencv"] = None
+            details["opencv_note"] = "OpenCV is unavailable; decode validation used Pillow only."
+        else:
+            cv_image = cv2.imread(str(file_path))
+            if cv_image is None:
+                errors.append("OpenCV failed to decode the image (possibly corrupted or unsupported).")
 
-        details["readable_by_opencv"] = cv_image is not None
+            details["readable_by_opencv"] = cv_image is not None
 
         return FileValidationResult(valid=not errors, errors=errors, details=details)

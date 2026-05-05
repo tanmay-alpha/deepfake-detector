@@ -31,20 +31,21 @@ class C2PAChecker:
 
     def verify(self, image_path: Path) -> C2PAResult:
         """Run C2PA verification and parse claims."""
-        if shutil.which(self.cli_command) is None:
+        resolved_cli = self._resolve_cli()
+        if resolved_cli is None:
             return C2PAResult(
                 status="unavailable",
                 manifest_present=False,
-                messages=["c2patool CLI is not installed or not available in PATH."],
+                messages=[f"c2patool CLI is unavailable: {self.cli_command!r}."],
             )
 
         # Current c2patool uses --crjson; older releases used --json.
-        cmd = [self.cli_command, "--crjson", str(image_path)]
+        cmd = [resolved_cli, "--crjson", str(image_path)]
         process = subprocess.run(cmd, capture_output=True, text=True, check=False)
 
         stderr_lower = (process.stderr or "").lower()
         if process.returncode != 0 and ("--crjson" in stderr_lower or "unexpected argument '--crjson'" in stderr_lower):
-            cmd = [self.cli_command, str(image_path), "--detailed", "--json"]
+            cmd = [resolved_cli, str(image_path), "--detailed", "--json"]
             process = subprocess.run(cmd, capture_output=True, text=True, check=False)
 
         payload = self._parse_json_output(process.stdout)
@@ -71,6 +72,23 @@ class C2PAChecker:
             )
 
         return self._build_result_from_payload(payload)
+
+    def _resolve_cli(self) -> Optional[str]:
+        configured = str(self.cli_command or "").strip()
+        if not configured:
+            return None
+
+        configured_path = Path(configured).expanduser()
+        if configured_path.is_file():
+            return str(configured_path)
+
+        if not configured_path.is_absolute():
+            cwd_path = (Path.cwd() / configured_path).resolve()
+            if cwd_path.is_file():
+                return str(cwd_path)
+
+        resolved = shutil.which(configured)
+        return resolved
 
     def _parse_json_output(self, output: str) -> Optional[Dict[str, Any]]:
         try:

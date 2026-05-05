@@ -4,9 +4,6 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 
-from reportlab.lib.pagesizes import A4
-from reportlab.pdfgen import canvas
-
 
 class ReportExporter:
     """Export scan report as JSON, TXT, or PDF."""
@@ -26,6 +23,15 @@ class ReportExporter:
 
     @staticmethod
     def export_pdf(report: Dict[str, Any], output_path: Path) -> None:
+        try:
+            from reportlab.lib.pagesizes import A4
+            from reportlab.pdfgen import canvas
+        except ImportError as exc:
+            raise RuntimeError(
+                "PDF export requires reportlab. Install dependencies with "
+                "'python -m pip install -r requirements.txt'."
+            ) from exc
+
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
         pdf = canvas.Canvas(str(output_path), pagesize=A4)
@@ -56,7 +62,7 @@ class ReportExporter:
             f"File: {report.get('file_path', 'N/A')}",
             "",
             f"Final verdict: {decision.get('verdict', 'N/A')}",
-            f"Confidence: {decision.get('confidence', 0):.3f}",
+            f"Confidence: {ReportExporter._as_float(decision.get('confidence', 0)):.3f}",
             f"Decision source: {decision.get('source', 'N/A')}",
             f"Explanation: {decision.get('explanation', 'N/A')}",
             "",
@@ -93,3 +99,10 @@ class ReportExporter:
             ]
         )
         return lines
+
+    @staticmethod
+    def _as_float(value: Any) -> float:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return 0.0

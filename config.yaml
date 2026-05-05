@@ -9,10 +9,10 @@ validation:
   max_dimensions: [10000, 10000]
 
 provenance:
-  c2pa_cli: "C:/Users/Taha/project deepfake/tools/c2patool/c2patool.exe"
+  c2pa_cli: "tools/c2patool/c2patool.exe"
 
 metadata:
-  exiftool_path: "C:/Users/Taha/AppData/Local/Programs/ExifTool/exiftool.exe"
+  exiftool_path: "exiftool"
 
 synthid:
   enabled: false
@@ -21,6 +21,7 @@ synthid:
   min_confidence: 0.55
 
 model:
+  huggingface_model: "dima806/deepfake_vs_real_image_detection"
   weights_path: "weights/efficientnet_b4_deepfake.pth"
   device: "auto"
   fake_class_index: 1

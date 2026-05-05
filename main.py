@@ -5,9 +5,6 @@ from pathlib import Path
 from typing import Any, Dict
 
 import yaml
-from PyQt6.QtWidgets import QApplication
-
-from gui.main_window import MainWindow
 
 
 def load_config(config_path: Path) -> Dict[str, Any]:
@@ -32,6 +29,19 @@ def ensure_directories(config: Dict[str, Any], project_root: Path) -> None:
 
 def main() -> int:
     """Application entry point."""
+    try:
+        from PyQt6.QtWidgets import QApplication
+
+        from gui.main_window import MainWindow
+    except ImportError as exc:
+        print(
+            "Missing GUI dependency. Install project dependencies first:\n"
+            "  python -m pip install -r requirements.txt",
+            file=sys.stderr,
+        )
+        print(f"Import error: {exc}", file=sys.stderr)
+        return 1
+
     project_root = Path(__file__).resolve().parent
     config = load_config(project_root / "config.yaml")
     ensure_directories(config, project_root)
