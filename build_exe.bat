@@ -1,16 +1,32 @@
 @echo off
-echo Installing PyInstaller...
+echo Setting up environment and installing requirements...
+if not exist ".venv\Scripts\python.exe" (
+  python -m venv .venv
+)
 call .venv\Scripts\activate.bat
-python -m pip install pyinstaller
+python -m pip install --upgrade pip >nul 2>&1
+python -m pip install -r requirements.txt >nul 2>&1
+python -m pip install pyinstaller >nul 2>&1
+
+echo.
+echo Running Setup...
+python scripts\setup_project.py
+
+echo.
+echo Running Tests...
+python -m unittest discover -s tests
+
+echo.
+echo Compiling code...
+python -m compileall -q main.py core gui utils scripts
 
 echo.
 echo Compiling Deepfake Detector to an executable...
-:: Compile the app. 
-:: --noconfirm: overwrite existing build
-:: --onedir: creates a folder with the exe (better for big apps with tools)
-:: --windowed: hides the console window
-:: --add-data: bundles config and tools
-pyinstaller --noconfirm --onedir --windowed --name "DeepfakeDetector" --add-data "config.yaml;." --add-data "tools;tools" main.py
+set "ADD_DATA=--add-data "config.yaml;.""
+if exist "tools" set "ADD_DATA=%ADD_DATA% --add-data "tools;tools""
+if exist "models\huggingface" set "ADD_DATA=%ADD_DATA% --add-data "models\huggingface;models\huggingface""
+
+pyinstaller --noconfirm --onedir --windowed --name "DeepfakeDetector" %ADD_DATA% main.py
 
 echo.
 echo Build complete! 

@@ -13,3 +13,8 @@ __pycache__/
 data/*.db
 reports/scan_report_*.json
 *.zip
+models/
+evaluation_results/
+dist/
+build/
+*.spec

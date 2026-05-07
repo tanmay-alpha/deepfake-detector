@@ -21,15 +21,24 @@ synthid:
   min_confidence: 0.55
 
 model:
-  huggingface_model: "dima806/deepfake_vs_real_image_detection"
-  weights_path: "weights/efficientnet_b4_deepfake.pth"
+  provider: "huggingface"
+  name: "dima806/deepfake_vs_real_image_detection"
+  cache_dir: "models/huggingface"
+  local_files_only: false
   device: "auto"
   fake_class_index: 1
+  confidence_threshold: 0.70
+  high_confidence_threshold: 0.90
+  uncertain_threshold: 0.60
+
+setup:
+  auto_download_model: true
+  require_internet_first_run: true
 
 decision:
   fake_threshold: 0.65
-  high_conf_threshold: 0.85
-  authentic_threshold: 0.80
+  high_conf_threshold: 0.90
+  authentic_threshold: 0.70
 
 paths:
   reports_dir: "reports"

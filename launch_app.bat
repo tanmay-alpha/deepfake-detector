@@ -17,10 +17,21 @@ if not exist ".venv\Scripts\python.exe" (
 )
 
 call ".venv\Scripts\activate.bat"
-python -m pip install --upgrade pip
+echo Installing/upgrading requirements...
+python -m pip install --upgrade pip >nul 2>&1
 if errorlevel 1 exit /b 1
 
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt >nul 2>&1
 if errorlevel 1 exit /b 1
 
+echo.
+echo Running environment checks...
+python scripts\check_environment.py
+
+echo.
+echo Running setup...
+python scripts\setup_project.py
+
+echo.
+echo Starting Deepfake Detector...
 python main.py

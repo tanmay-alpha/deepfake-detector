@@ -1,0 +1,3 @@
+@echo off
+echo Redirecting to launch_app.bat...
+call launch_app.bat

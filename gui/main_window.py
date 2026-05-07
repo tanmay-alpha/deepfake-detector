@@ -105,6 +105,9 @@ class AnalysisWorker(QObject):
             self.progress.emit("SynthID verification", "Checking Google SynthID watermark evidence.")
             synthid_result = SynthIDChecker(self.config.get("synthid", {})).verify(self.image_path)
 
+            if c2pa_result.status == "unavailable" or synthid_result.status in ("unavailable", "disabled") or "fallback" in " ".join(metadata_result.findings).lower():
+                self.progress.emit("SynthID verification", "Optional forensic tool missing, continuing with ML model.")
+
             provenance_definitive_ai = c2pa_result.status == "valid" and (
                 c2pa_result.indicates_ai_generated or c2pa_result.indicates_ai_edited
             )
@@ -118,28 +121,42 @@ class AnalysisWorker(QObject):
             model_result = None
             model_error = ""
             if not (provenance_definitive_ai or provenance_definitive_auth):
-                self.progress.emit("EfficientNet-B4 inference", "Running single-model inference.")
+                self.progress.emit("AI image classifier inference", "Model loading...")
                 model_cfg = self.config.get("model", {})
                 model_path = self.project_root / model_cfg.get(
                     "weights_path", "weights/efficientnet_b4_deepfake.pth"
                 )
+
+                cache_dir_str = model_cfg.get("cache_dir", "models/huggingface")
+                cache_dir = str(self.project_root / cache_dir_str)
+                local_files_only = model_cfg.get("local_files_only", False)
+
+                if local_files_only:
+                    self.progress.emit("AI image classifier inference", "Offline mode: using local cached model.")
+
                 inferencer = EfficientNetB4Inferencer(
                     weights_path=model_path,
                     device=model_cfg.get("device", "cpu"),
                     fake_class_index=int(model_cfg.get("fake_class_index", 1)),
-                    model_name=model_cfg.get("huggingface_model", "dima806/deepfake_vs_real_image_detection"),
+                    model_name=model_cfg.get("name", "dima806/deepfake_vs_real_image_detection"),
+                    cache_dir=cache_dir,
+                    local_files_only=local_files_only,
                 )
                 try:
                     model_result = inferencer.predict(self.image_path)
+                    self.progress.emit("AI image classifier inference", "Prediction complete.")
                 except Exception as exc:  # pylint: disable=broad-except
                     model_error = str(exc)
-                    self.progress.emit(
-                        "EfficientNet-B4 inference",
-                        "Unavailable; continuing with provenance-only decision.",
-                    )
+                    if "Model unavailable locally" in model_error:
+                        self.progress.emit("AI image classifier inference", "Model unavailable. Run setup once with internet.")
+                    else:
+                        self.progress.emit(
+                            "AI image classifier inference",
+                            "Unavailable; continuing with provenance-only decision.",
+                        )
             else:
                 self.progress.emit(
-                    "EfficientNet-B4 inference",
+                    "AI image classifier inference",
                     "Skipped because provenance already provides a definitive classification.",
                 )
 
@@ -147,8 +164,8 @@ class AnalysisWorker(QObject):
             decision_cfg = self.config.get("decision", {})
             decision = DecisionEngine(
                 fake_threshold=float(decision_cfg.get("fake_threshold", 0.65)),
-                high_conf_threshold=float(decision_cfg.get("high_conf_threshold", 0.85)),
-                authentic_threshold=float(decision_cfg.get("authentic_threshold", 0.80)),
+                high_conf_threshold=float(decision_cfg.get("high_conf_threshold", 0.90)),
+                authentic_threshold=float(decision_cfg.get("authentic_threshold", 0.70)),
             ).decide(metadata_result, c2pa_result, synthid_result, model_result)
 
             timestamp = datetime.now().isoformat(timespec="seconds")
@@ -198,7 +215,7 @@ class MainWindow(QMainWindow):
         "Metadata extraction",
         "Provenance/C2PA verification",
         "SynthID verification",
-        "EfficientNet-B4 inference",
+        "AI image classifier inference",
         "Final report",
     ]
 
@@ -278,11 +295,11 @@ class MainWindow(QMainWindow):
         self.verdict_label = QLabel("-")
         self.confidence_label = QLabel("-")
         self.source_label = QLabel("-")
-        self.model_probs_label = QLabel("-")
+        self.ml_prediction_label = QLabel("-")
         form.addRow("Final Verdict:", self.verdict_label)
-        form.addRow("Confidence:", self.confidence_label)
+        form.addRow("Overall Confidence:", self.confidence_label)
         form.addRow("Decision Source:", self.source_label)
-        form.addRow("Model Probabilities:", self.model_probs_label)
+        form.addRow("ML Model Prediction:", self.ml_prediction_label)
         right_layout.addLayout(form)
 
         self.summary_text = QTextEdit()
@@ -397,67 +414,58 @@ class MainWindow(QMainWindow):
         model_error = report_payload.get("model_error", "")
 
         self.verdict_label.setText(decision.get("verdict", "-"))
-        self.confidence_label.setText(f"{float(decision.get('confidence', 0)):.3f}")
+        self.confidence_label.setText(f"{float(decision.get('confidence', 0)):.1%}")
         self.source_label.setText(decision.get("source", "-"))
         self._apply_simple_result(decision.get("verdict", "Inconclusive"))
 
-        if model:
-            self.model_probs_label.setText(
-                f"fake={float(model.get('fake_probability', 0)):.4f}, "
-                f"real={float(model.get('real_probability', 0)):.4f} (raw, uncalibrated)"
+        ml_label = decision.get("ml_label", "uncertain")
+        ml_conf = float(decision.get("ml_confidence", 0.0))
+        if model and not model_error:
+            fake_p = float(model.get('fake_probability', 0))
+            real_p = float(model.get('real_probability', 0))
+            self.ml_prediction_label.setText(
+                f"{ml_label.upper()} (conf={ml_conf:.1%}) | fake={fake_p:.4f}, real={real_p:.4f}"
             )
         elif model_error:
-            self.model_probs_label.setText("Unavailable")
+            self.ml_prediction_label.setText(f"Unavailable — {model_error[:120]}")
         else:
-            self.model_probs_label.setText("Not used (definitive provenance decision)")
+            self.ml_prediction_label.setText("Not used (provenance was definitive)")
 
-        metadata = report_payload.get("metadata", {})
-        c2pa = report_payload.get("c2pa", {})
-        synthid = report_payload.get("synthid", {})
+        forensic_signals = decision.get("forensic_signals", [])
+        limitations = decision.get("limitations", [])
 
         summary_lines = [
-            "Explanation:",
-            decision.get("explanation", "-"),
-            "Model probabilities are raw model scores and are not proof of authenticity.",
+            "=== FINAL VERDICT ===",
+            f"{decision.get('verdict', '-')} (confidence: {float(decision.get('confidence', 0)):.1%})",
             "",
-            "Metadata findings:",
+            "=== ML MODEL PREDICTION ===",
         ]
+        if model and not model_error:
+            summary_lines.append(
+                f"Label: {ml_label.upper()} | Confidence: {ml_conf:.1%}"
+            )
+            summary_lines.append(
+                f"Raw scores — fake: {float(model.get('fake_probability', 0)):.4f}, real: {float(model.get('real_probability', 0)):.4f}"
+            )
+            summary_lines.append("Note: Raw scores are uncalibrated model outputs, not percentage accuracy.")
+        elif model_error:
+            summary_lines.append(f"Unavailable: {model_error[:200]}")
+        else:
+            summary_lines.append("Not used — provenance check was definitive.")
 
-        if model_error:
-            summary_lines.extend(["", "Model inference:", f"- Unavailable: {model_error}"])
+        summary_lines += ["", "=== FORENSIC / PROVENANCE SIGNALS ==="]
+        for sig in forensic_signals:
+            summary_lines.append(f"• {sig}")
+        if not forensic_signals:
+            summary_lines.append("No forensic signals collected.")
 
-        for finding in metadata.get("findings", []):
-            summary_lines.append(f"- {finding}")
-        for flag in metadata.get("suspicious_flags", []):
-            summary_lines.append(f"- Suspicious: {flag}")
+        summary_lines += ["", "=== EXPLANATION ==="]
+        for r in decision.get("rationale", []):
+            summary_lines.append(f"• {r}")
 
-        summary_lines.extend(
-            [
-                "",
-                "C2PA / provenance:",
-                f"- Status: {c2pa.get('status', 'N/A')}",
-                f"- Manifest present: {c2pa.get('manifest_present', False)}",
-                f"- Issuer: {c2pa.get('issuer', 'N/A')}",
-                f"- Claim generator: {c2pa.get('claim_generator', 'N/A')}",
-                f"- AI-generated flag: {c2pa.get('indicates_ai_generated', False)}",
-                f"- AI-edited flag: {c2pa.get('indicates_ai_edited', False)}",
-            ]
-        )
-
-        for msg in c2pa.get("messages", []):
-            summary_lines.append(f"- Message: {msg}")
-
-        summary_lines.extend(
-            [
-                "",
-                "SynthID verification:",
-                f"- Status: {synthid.get('status', 'N/A')}",
-                f"- Detected: {synthid.get('detected', False)}",
-                f"- Confidence: {synthid.get('confidence', 0)}",
-                f"- Source: {synthid.get('source', 'N/A')}",
-                f"- Message: {synthid.get('message', 'N/A')}",
-            ]
-        )
+        summary_lines += ["", "=== LIMITATIONS ==="]
+        for lim in limitations:
+            summary_lines.append(f"• {lim}")
 
         self.summary_text.setPlainText("\n".join(summary_lines))
 
@@ -468,6 +476,10 @@ class MainWindow(QMainWindow):
                 source=decision.get("source", "combined"),
                 explanation=decision.get("explanation", ""),
                 rationale=decision.get("rationale", []),
+                ml_label=decision.get("ml_label", "uncertain"),
+                ml_confidence=float(decision.get("ml_confidence", 0.0)),
+                forensic_signals=decision.get("forensic_signals", []),
+                limitations=decision.get("limitations", []),
             )
             self.history_store.add_scan(
                 timestamp=report_payload.get("timestamp", datetime.now().isoformat(timespec="seconds")),
@@ -529,9 +541,9 @@ class MainWindow(QMainWindow):
     def _apply_simple_result(self, verdict: str) -> None:
         mapping = {
             "Likely AI-generated or manipulated": ("FAKE", "#8e1c1c", "#ffd6d6"),
-            "Suspicious": ("PROBABLY FAKE", "#8a4b12", "#ffe1c2"),
             "Likely authentic": ("REAL", "#0f5132", "#d1ffe7"),
             "Inconclusive": ("UNSURE", "#3f3f46", "#f4f4f5"),
+            "Error / unsupported file": ("ERROR", "#2d2d2d", "#f0f0f0"),
         }
         text, bg, fg = mapping.get(verdict, ("UNSURE", "#3f3f46", "#f4f4f5"))
         self.simple_result_label.setText(text)

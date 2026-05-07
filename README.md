@@ -1,82 +1,181 @@
-# Deepfake Image Forensic Screener
+# AI Image Forensic Screener
 
-A desktop forensic screening tool for image-only deepfake detection. The app validates an image, checks metadata and C2PA Content Credentials, optionally checks SynthID, and uses a Hugging Face image-classification fallback model when provenance is inconclusive.
+> A desktop tool for detecting AI-generated and deepfake images using machine learning and forensic metadata analysis.
 
-This is a screening tool, not a perfect detector. Results should be treated as forensic indicators, not proof.
+---
 
 ## Features
 
-- PyQt6 desktop UI with drag-and-drop image selection
-- File validation for extension, MIME type, file size, dimensions, and readability
-- EXIF/XMP/IPTC/PNG metadata analysis with AI-generator and editing-tool heuristics
-- C2PA Content Credentials verification through the bundled `c2patool`
-- Optional Google SynthID endpoint integration
-- Hugging Face model fallback for inconclusive provenance
-- SQLite scan history and JSON/TXT/PDF report export
+- **One-click setup** — double-click `launch_app.bat`, the rest is automatic
+- **ML-based detection** — Hugging Face EfficientNet classifier (`dima806/deepfake_vs_real_image_detection`)
+- **Forensic metadata analysis** — EXIF, XMP, IPTC, PNG text chunk analysis for AI-generator keywords
+- **C2PA Content Credentials** — verifies cryptographic image provenance (optional)
+- **SynthID watermark detection** — optional Google AI watermark check
+- **Batch evaluation** — measure model accuracy against labeled datasets
+- **Export reports** — JSON, TXT, and PDF forensic reports
+- **SQLite scan history** — keeps a local log of all scans
 
-## Requirements
+---
 
-- Python 3.10 or newer
-- Windows, macOS, or Linux
-- Internet access the first time the Hugging Face model is downloaded
-- Optional: ExifTool installed and available as `exiftool`
+## Tech Stack
 
-The repository includes a Windows `c2patool` binary at `tools/c2patool/c2patool.exe`. On other operating systems, install `c2patool` separately and update `config.yaml`.
+| Component | Technology |
+|---|---|
+| GUI | PyQt6 |
+| ML Model | Hugging Face Transformers (EfficientNet) |
+| Image Processing | Pillow, OpenCV |
+| Metadata | pyexiftool / Pillow fallback |
+| Provenance | c2patool CLI |
+| Reports | reportlab |
+| DB | SQLite (built-in) |
+| Config | YAML |
+| Setup | Python + Windows Batch |
 
-## Setup
+---
 
-Recommended Windows launcher:
+## How It Works
 
-```bat
-launch_app.bat
+1. User selects or drags in an image.
+2. File is validated (extension, MIME type, size, dimensions).
+3. EXIF/XMP/IPTC/PNG metadata is extracted and checked for AI-generator markers.
+4. C2PA Content Credentials are verified (if `c2patool` is available).
+5. Optional SynthID watermark check (if configured).
+6. ML classifier runs inference and produces `fake_probability` and `real_probability`.
+7. Decision engine applies ML-first verdict:
+   - Strong real prediction → **Likely authentic**
+   - Strong fake prediction → **Likely AI-generated or manipulated**
+   - Low confidence or conflicting signals → **Inconclusive**
+8. Full forensic report displayed and exportable.
+
+---
+
+## How to Run
+
+**Option 1: One-Click (Windows)**
+
+```
+Double-click launch_app.bat
 ```
 
-Manual setup:
+This automatically:
+- Creates a Python virtual environment
+- Installs all dependencies
+- Downloads the AI model on first run (requires internet once)
+- Launches the GUI
+
+**Option 2: Manual**
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+.venv\Scripts\activate        # Windows
+# source .venv/bin/activate   # macOS/Linux
+pip install -r requirements.txt
+python scripts/setup_project.py
 python main.py
 ```
 
-On macOS/Linux, activate the environment with:
+> **First run requires internet** to download the Hugging Face model (~200MB).  
+> After that, the app works fully offline using the cached model in `models/huggingface/`.
 
-```bash
-source .venv/bin/activate
+---
+
+## How to Build EXE (Windows)
+
+```
+Double-click build_exe.bat
 ```
 
-## Configuration
+This runs setup, tests, compiles, and packages into `dist/DeepfakeDetector/DeepfakeDetector.exe`.
 
-Edit `config.yaml` for local settings:
+If the model is already cached, it will be bundled into the EXE folder automatically.
 
-- `provenance.c2pa_cli`: path to `c2patool`, defaults to the bundled Windows binary
-- `metadata.exiftool_path`: path/name for ExifTool, defaults to `exiftool`
-- `model.huggingface_model`: Hugging Face image-classification model
-- `model.device`: `auto`, `cuda`, or `cpu`
-- `synthid.enabled`: set to `true` only when a valid endpoint and auth are configured
+---
 
-Runtime outputs are written to:
-
-- `reports/scan_report_*.json`
-- `data/scan_history.db`
-
-These runtime files are ignored by git.
-
-## Run Checks
+## How to Evaluate Accuracy
 
 ```bash
-python -m compileall -q main.py core gui utils
-python -m unittest discover -s tests
+python scripts/evaluate_model.py --dataset path/to/dataset --threshold 0.70
 ```
+
+Dataset format:
+```
+dataset/
+  real/   <- authentic images
+  fake/   <- AI-generated images
+```
+
+Outputs: accuracy, precision, recall, F1, FPR, FNR, confusion matrix.
+
+See `docs/EVALUATION.md` for full instructions and recommended datasets (CIFAKE, GenImage).
+
+> **Honest accuracy note**: This project targets 85–90%+ accuracy on well-labeled datasets after threshold tuning.  
+> Actual accuracy **must be measured** on your own dataset. Do not report accuracy without measurement.
+
+---
+
+## Optional Tools
+
+| Tool | Purpose | Without It |
+|---|---|---|
+| ExifTool | Deep metadata forensics | Falls back to Pillow EXIF |
+| c2patool | Content Credentials verification | "C2PA unavailable" note shown |
+| SynthID API | Invisible watermark check | Disabled by default |
+
+The app **works without all optional tools**.
+
+---
+
+## Troubleshooting
+
+| Issue | Fix |
+|---|---|
+| `No module named 'cv2'` | Run `pip install opencv-python` or use `launch_app.bat` |
+| `Model unavailable locally` | Run `python scripts/setup_project.py` with internet |
+| `PyQt6 not found` | Run `pip install PyQt6` |
+| App crashes on startup | Run `python scripts/check_environment.py` for diagnostics |
+
+---
 
 ## Project Structure
 
-- `main.py`: application entry point
-- `gui/main_window.py`: PyQt6 UI and analysis worker
-- `core/`: validation, metadata, provenance, SynthID, model, and decision logic
-- `utils/`: report export and SQLite history
-- `tools/`: bundled C2PA CLI files
-- `config.yaml`: local configuration
-- `requirements.txt`: Python dependencies
+```
+core/           — Detection pipeline modules
+gui/            — PyQt6 UI
+utils/          — Report export and scan history
+scripts/        — Setup, environment check, evaluation
+docs/           — Architecture and evaluation documentation
+tools/          — Bundled c2patool binary (Windows)
+models/         — Model cache (auto-populated on first run)
+reports/        — Auto-saved scan reports
+sample_images/  — Place test images here
+config.yaml     — All configurable settings
+requirements.txt
+launch_app.bat  — One-click launcher
+build_exe.bat   — Build distributable EXE
+```
+
+---
+
+## Limitations
+
+- ML model may not detect images from AI generators not in its training set.
+- Missing EXIF/C2PA metadata alone does not prove an image is fake.
+- This is a forensic screening tool, not a certified authentication system.
+- Results should be cross-verified for high-stakes use cases.
+
+---
+
+## LinkedIn Demo Note
+
+> If you are showcasing this project on LinkedIn, run it against a labeled set of test images using `evaluate_model.py`, and report actual measured accuracy numbers. Describe the dataset you used and the threshold applied.
+>
+> Sample caption:
+> *"Built an AI image forensic screener using Hugging Face EfficientNet + C2PA provenance verification + EXIF metadata analysis. Achieved X% accuracy on [dataset] at threshold 0.70. Full source on GitHub."*
+
+---
+
+## Documentation
+
+- [Architecture Overview](docs/ARCHITECTURE.md)
+- [Evaluation Guide](docs/EVALUATION.md)
+- [Project Overview](PROJECT_OVERVIEW.md)

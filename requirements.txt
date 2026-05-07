@@ -9,5 +9,3 @@ reportlab>=4.2.0
 transformers
 huggingface_hub
 requests
-scipy
-pypdf

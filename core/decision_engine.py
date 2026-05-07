@@ -8,6 +8,11 @@ from core.metadata_analyzer import MetadataAnalysisResult
 from core.model_inference import InferenceResult
 from core.synthid_checker import SynthIDResult
 
+VERDICT_FAKE = "Likely AI-generated or manipulated"
+VERDICT_REAL = "Likely authentic"
+VERDICT_UNSURE = "Inconclusive"
+VERDICT_ERROR = "Error / unsupported file"
+
 
 @dataclass(slots=True)
 class DecisionResult:
@@ -18,16 +23,28 @@ class DecisionResult:
     source: str
     explanation: str
     rationale: List[str] = field(default_factory=list)
+    ml_label: str = "uncertain"
+    ml_confidence: float = 0.0
+    forensic_signals: List[str] = field(default_factory=list)
+    limitations: List[str] = field(default_factory=list)
+
+
+_LIMITATIONS = [
+    "ML model accuracy depends on training data; novel AI generators may evade detection.",
+    "Missing EXIF/C2PA metadata alone does not prove an image is fake.",
+    "This tool is a forensic screener, not a certified authentication system.",
+    "Results should be cross-verified with other forensic methods for high-stakes decisions.",
+]
 
 
 class DecisionEngine:
-    """Apply strict decision rules across provenance and model evidence."""
+    """ML-first decision logic with provenance as supporting signal."""
 
     def __init__(
         self,
         fake_threshold: float = 0.65,
-        high_conf_threshold: float = 0.85,
-        authentic_threshold: float = 0.80,
+        high_conf_threshold: float = 0.90,
+        authentic_threshold: float = 0.70,
     ) -> None:
         self.fake_threshold = fake_threshold
         self.high_conf_threshold = high_conf_threshold
@@ -40,176 +57,146 @@ class DecisionEngine:
         synthid: Optional[SynthIDResult],
         model: Optional[InferenceResult],
     ) -> DecisionResult:
-        """Return final verdict following required precedence and strict rules."""
         rationale: List[str] = []
-        ai_metadata_signal = any("ai keyword hits:" in finding.lower() for finding in metadata.findings) or any(
-            "ai-related generator markers" in flag.lower() or "watermark-related ai marker" in flag.lower()
-            for flag in metadata.suspicious_flags
-        )
-        strong_metadata_auth = (
-            len(metadata.authenticity_support) >= 2
-            and not metadata.suspicious_flags
-            and not metadata.stripped_metadata_pattern
-        )
+        forensic_signals: List[str] = []
 
+        # --- Collect forensic signals (informational, not verdict-driving on their own) ---
         if c2pa.status == "valid" and (c2pa.indicates_ai_generated or c2pa.indicates_ai_edited):
-            rationale.append("Valid Content Credentials explicitly indicate AI generation/editing.")
+            forensic_signals.append("C2PA Content Credentials confirm AI generation/editing.")
+        elif c2pa.status in {"missing", "unavailable"}:
+            forensic_signals.append(
+                "No C2PA claim found. This is common and does not prove the image is fake."
+            )
+        elif c2pa.status == "invalid":
+            forensic_signals.append("C2PA manifest present but signature invalid.")
+        elif c2pa.status == "valid":
+            forensic_signals.append("Valid C2PA manifest found (no AI flag).")
+
+        ai_metadata = any("ai keyword hits:" in f.lower() for f in metadata.findings) or any(
+            "ai-related" in s.lower() or "watermark-related ai" in s.lower()
+            for s in metadata.suspicious_flags
+        )
+        if ai_metadata:
+            forensic_signals.append("AI-related keyword found in image metadata.")
+        if metadata.stripped_metadata_pattern:
+            forensic_signals.append("Metadata appears stripped — weak suspicious signal.")
+        if metadata.authenticity_support:
+            forensic_signals.append(
+                f"Camera authenticity signals present: {'; '.join(metadata.authenticity_support[:2])}"
+            )
+        exiftool_fallback = any("pillow" in f.lower() or "fallback" in f.lower() for f in metadata.findings)
+        if exiftool_fallback:
+            forensic_signals.append(
+                "Advanced metadata tool unavailable; using basic Pillow metadata fallback."
+            )
+        if synthid is not None and synthid.detected:
+            forensic_signals.append(f"SynthID watermark detected (confidence {synthid.confidence:.2f}).")
+        elif synthid is not None and synthid.status == "disabled":
+            forensic_signals.append("SynthID check disabled (optional).")
+
+        # --- Definitive provenance overrides (highest priority) ---
+        if c2pa.status == "valid" and (c2pa.indicates_ai_generated or c2pa.indicates_ai_edited):
+            rationale.append("Valid C2PA credentials explicitly flag AI generation/editing.")
             return self._build(
-                verdict="Likely AI-generated or manipulated",
-                confidence=0.96,
-                source="provenance",
-                rationale=rationale,
+                verdict=VERDICT_FAKE, confidence=0.96, source="provenance",
+                rationale=rationale, forensic_signals=forensic_signals,
+                ml_label="uncertain", ml_confidence=0.0,
             )
 
         if synthid is not None and synthid.detected:
-            synth_conf = synthid.confidence if synthid.confidence > 0 else 0.85
-            rationale.append("Google SynthID verification indicates watermark presence.")
+            conf = max(0.85, synthid.confidence)
+            rationale.append("SynthID watermark detected.")
             return self._build(
-                verdict="Likely AI-generated or manipulated",
-                confidence=max(0.85, synth_conf),
-                source="synthid",
-                rationale=rationale,
+                verdict=VERDICT_FAKE, confidence=conf, source="synthid",
+                rationale=rationale, forensic_signals=forensic_signals,
+                ml_label="uncertain", ml_confidence=0.0,
             )
 
-        if ai_metadata_signal:
-            rationale.append(
-                "AI-related metadata tag/marker detected. Strict policy marks this as AI-generated or manipulated."
-            )
+        # --- Resolve ML label ---
+        ml_label = "uncertain"
+        ml_confidence = 0.0
+        if model is not None:
+            ml_confidence = model.confidence
+            if model.fake_probability >= self.high_conf_threshold:
+                ml_label = "ai_generated"
+            elif model.real_probability >= self.high_conf_threshold:
+                ml_label = "real"
+            elif model.fake_probability >= self.fake_threshold:
+                ml_label = "ai_generated"
+            elif model.real_probability >= self.authentic_threshold:
+                ml_label = "real"
+
+        # --- AI metadata signal overrides uncertain/weak ML real prediction ---
+        if ai_metadata and (model is None or model.real_probability < self.high_conf_threshold):
+            rationale.append("AI-related metadata markers detected; insufficient ML signal to override.")
+            verdict = VERDICT_FAKE if (model and model.fake_probability >= self.fake_threshold) else VERDICT_FAKE
             return self._build(
-                verdict="Likely AI-generated or manipulated",
-                confidence=0.93,
-                source="metadata",
-                rationale=rationale,
+                verdict=verdict, confidence=0.82, source="metadata",
+                rationale=rationale, forensic_signals=forensic_signals,
+                ml_label=ml_label, ml_confidence=ml_confidence,
             )
 
-        if (
-            strong_metadata_auth
-            and c2pa.status in {"valid", "missing", "unavailable"}
-            and not (c2pa.indicates_ai_generated or c2pa.indicates_ai_edited)
-        ):
-            rationale.append("Provenance metadata strongly supports authentic camera origin with no inconsistencies.")
-            return self._build(
-                verdict="Likely authentic",
-                confidence=0.90,
-                source="provenance",
-                rationale=rationale,
-            )
-
-        provenance_inconclusive = c2pa.status in {"missing", "invalid", "unknown", "unavailable"}
-        provenance_suspicious = c2pa.status in {"invalid", "unknown"} or metadata.stripped_metadata_pattern
-        provenance_suspicious = provenance_suspicious or ai_metadata_signal
-
+        # --- Model unavailable ---
         if model is None:
-            rationale.append("Model inference unavailable while provenance is inconclusive.")
+            rationale.append("ML model unavailable; provenance inconclusive.")
             return self._build(
-                verdict="Inconclusive",
-                confidence=0.45,
-                source="provenance",
-                rationale=rationale,
+                verdict=VERDICT_UNSURE, confidence=0.45, source="provenance",
+                rationale=rationale, forensic_signals=forensic_signals,
+                ml_label="uncertain", ml_confidence=0.0,
             )
 
-        rationale.append(
-            f"Model inference used because provenance status is '{c2pa.status}' or metadata was weak/suspicious."
-        )
-
+        # --- ML-primary decisions ---
         fake_prob = model.fake_probability
         real_prob = model.real_probability
 
-        if provenance_suspicious and fake_prob >= self.high_conf_threshold:
-            rationale.append("Suspicious provenance aligns with high-confidence fake model prediction.")
-            verdict = "Likely AI-generated or manipulated" if fake_prob >= 0.92 else "Suspicious"
+        rationale.append(f"ML model: fake={fake_prob:.4f}, real={real_prob:.4f}")
+
+        if ml_label == "ai_generated":
+            rationale.append(f"ML fake probability {fake_prob:.4f} meets threshold.")
             return self._build(
-                verdict=verdict,
-                confidence=max(model.confidence, 0.82),
-                source="combined",
-                rationale=rationale,
+                verdict=VERDICT_FAKE, confidence=model.confidence, source="model",
+                rationale=rationale, forensic_signals=forensic_signals,
+                ml_label=ml_label, ml_confidence=ml_confidence,
             )
 
-        if provenance_inconclusive:
-            if ai_metadata_signal and fake_prob >= self.fake_threshold:
-                rationale.append(
-                    "Explicit AI generator metadata markers align with model fake tendency."
-                )
-                return self._build(
-                    verdict="Likely AI-generated or manipulated",
-                    confidence=max(0.86, model.confidence),
-                    source="combined",
-                    rationale=rationale,
-                )
-
-            if ai_metadata_signal:
-                rationale.append(
-                    "Explicit AI generator metadata markers were found; conservative policy escalates to Suspicious "
-                    "even when model predicts real."
-                )
-                return self._build(
-                    verdict="Suspicious",
-                    confidence=max(0.78, min(model.confidence, 0.88)),
-                    source="metadata",
-                    rationale=rationale,
-                )
-
-            if fake_prob >= self.high_conf_threshold:
-                rationale.append("Inconclusive provenance with high fake probability from model.")
-                return self._build(
-                    verdict="Likely AI-generated or manipulated",
-                    confidence=model.confidence,
-                    source="model",
-                    rationale=rationale,
-                )
-
-            if real_prob >= self.authentic_threshold and not metadata.suspicious_flags:
-                rationale.append(
-                    "Model predicts real, but provenance is inconclusive; conservative policy avoids model-only "
-                    "authentic verdict."
-                )
-                return self._build(
-                    verdict="Inconclusive",
-                    confidence=min(model.confidence, 0.65),
-                    source="combined",
-                    rationale=rationale,
-                )
-
-            if fake_prob >= self.fake_threshold and metadata.suspicious_flags:
-                rationale.append("Moderate fake probability with suspicious metadata signals.")
-                return self._build(
-                    verdict="Suspicious",
-                    confidence=model.confidence,
-                    source="combined",
-                    rationale=rationale,
-                )
-
-            rationale.append("Evidence is mixed or weak across provenance and model inference.")
+        if ml_label == "real":
+            rationale.append(f"ML real probability {real_prob:.4f} meets threshold.")
             return self._build(
-                verdict="Inconclusive",
-                confidence=min(model.confidence, 0.70),
-                source="combined",
-                rationale=rationale,
+                verdict=VERDICT_REAL, confidence=model.confidence, source="model",
+                rationale=rationale, forensic_signals=forensic_signals,
+                ml_label=ml_label, ml_confidence=ml_confidence,
             )
 
-        rationale.append("Provenance is present but not definitive, and model signal remains mixed.")
+        # Low-confidence or conflicting signals
+        rationale.append("ML confidence below thresholds; evidence is insufficient for a clear verdict.")
         return self._build(
-            verdict="Inconclusive",
-            confidence=min(model.confidence, 0.72),
-            source="combined",
-            rationale=rationale,
+            verdict=VERDICT_UNSURE, confidence=model.confidence, source="model",
+            rationale=rationale, forensic_signals=forensic_signals,
+            ml_label=ml_label, ml_confidence=ml_confidence,
         )
 
     @staticmethod
-    def _build(verdict: str, confidence: float, source: str, rationale: List[str]) -> DecisionResult:
-        capped_confidence = float(max(0.0, min(0.99, confidence)))
-        if verdict == "Inconclusive":
-            capped_confidence = min(capped_confidence, 0.75)
-
-        explanation = (
-            " ; ".join(rationale)
-            + " This result is a forensic screening estimate and does not imply perfect detection; "
-            "benchmark-to-real-world generalization limits still apply."
+    def _build(
+        verdict: str,
+        confidence: float,
+        source: str,
+        rationale: List[str],
+        forensic_signals: List[str],
+        ml_label: str,
+        ml_confidence: float,
+    ) -> DecisionResult:
+        capped = float(max(0.0, min(0.99, confidence)))
+        explanation = " | ".join(rationale) + (
+            " — This result is a forensic screening estimate; real-world accuracy varies by image type."
         )
         return DecisionResult(
             verdict=verdict,
-            confidence=capped_confidence,
+            confidence=capped,
             source=source,
             explanation=explanation,
             rationale=rationale,
+            ml_label=ml_label,
+            ml_confidence=float(ml_confidence),
+            forensic_signals=forensic_signals,
+            limitations=list(_LIMITATIONS),
         )
