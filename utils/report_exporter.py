@@ -4,6 +4,12 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 
+# For PyInstaller and static analysis tools to detect lazy dependencies:
+if False:
+    import reportlab
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
 
 class ReportExporter:
     """Export scan report as JSON, TXT, or PDF."""

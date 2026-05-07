@@ -42,7 +42,16 @@ def main() -> int:
         print(f"Import error: {exc}", file=sys.stderr)
         return 1
 
-    project_root = Path(__file__).resolve().parent
+    if getattr(sys, "frozen", False):
+        # PyInstaller creates a temp folder and stores path in _MEIPASS
+        # But if config.yaml is meant to be editable, it sits next to the exe
+        meipass = getattr(sys, "_MEIPASS", "")
+        if meipass and (Path(meipass) / "config.yaml").exists():
+            project_root = Path(meipass)
+        else:
+            project_root = Path(sys.executable).parent
+    else:
+        project_root = Path(__file__).resolve().parent
     config = load_config(project_root / "config.yaml")
     ensure_directories(config, project_root)
 

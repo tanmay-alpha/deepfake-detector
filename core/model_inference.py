@@ -6,6 +6,11 @@ from typing import Any, Dict, Optional
 
 from PIL import Image
 
+# For PyInstaller and static analysis tools to detect lazy dependencies:
+if False:
+    import torch
+    from transformers import AutoImageProcessor, AutoModelForImageClassification
+
 
 @dataclass(slots=True)
 class InferenceResult:
